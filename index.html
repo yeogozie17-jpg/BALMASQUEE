@@ -1,0 +1,417 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Vote Roi & Reine — Bal Masqué </title>
+  <link rel="stylesheet" href="style.css">
+   
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>Élection Roi & Reine — Bal Masqué </h1>
+        <div class="muted">torrent 9G</div>
+      </div>
+      <div style="display:flex;gap:8px">
+        <button class="btn" id="revealBtn">Lancer Reveal</button>
+        <button class="btn ghost" id="downloadZip">Télécharger ZIP</button>
+      </div>
+    </header>
+
+    <div class="grid">
+      <!-- Left: voting -->
+      <main class="card">
+        <h2>Voter</h2>
+        <label>Numéro étudiant / ID (obligatoire)</label>
+        <input id="voterId" placeholder="Ex: 2025-00123" />
+        <label style="margin-top:8px">Nom complet</label>
+        <input id="voterName" placeholder="Ex: lemniscate" />
+
+        <div style="margin-top:12px;display:flex;gap:12px;align-items:center">
+          <div style="flex:1">
+            <label>Choisir le Roi</label>
+            <div id="roiCandidates" class="candidates"></div>
+          </div>
+          <div style="flex:1">
+            <label>Choisir la Reine</label>
+            <div id="reineCandidates" class="candidates"></div>
+          </div>
+        </div>
+
+        <div style="margin-top:12px;display:flex;gap:8px">
+          <button class="btn" id="submitVote">Voter maintenant</button>
+          <button class="btn ghost" id="clearForm">Effacer</button>
+        </div>
+
+        <div id="userMsg" style="margin-top:12px;color:#ffd700;font-weight:600"></div>
+
+        <hr style="border:none;border-top:1px solid rgba(255,255,255,0.04);margin:18px 0" />
+
+        <h3>Prévisualisation candidats</h3>
+        <div class="muted">Modifie la liste des candidats dans le fichier pour personnaliser noms et images.</div>
+      </main>
+
+      <!-- Right: Admin -->
+      <aside class="card">
+        <h3>Admin — Tableau de bord</h3>
+        <div class="muted">Connexion admin requise pour fermer le vote, exporter, et lancer reveal.</div>
+        <input id="adminPass" type="password" placeholder="Mot de passe admin" style="margin-top:10px" />
+        <div style="display:flex;gap:8px;margin-top:10px">
+          <button class="btn" id="adminLogin">Se connecter</button>
+          <button class="btn ghost" id="adminLogout" style="display:none">Se déconnecter</button>
+        </div>
+
+        <div class="stats">
+          <div class="stat"><div class="muted">Votes (Roi)</div><div id="totalRoi">0</div></div>
+          <div class="stat"><div class="muted">Votes (Reine)</div><div id="totalReine">0</div></div>
+        </div>
+
+        <div style="margin-top:12px">
+          <button class="btn ghost" id="exportCSV">Exporter CSV</button>
+          <button class="btn ghost" id="exportPDF">Exporter PDF</button>
+        </div>
+
+        <div style="margin-top:12px" class="results-list" id="ranking"></div>
+
+        <div style="margin-top:12px;display:flex;gap:8px">
+          <button class="btn" id="closeVoting">Fermer le vote</button>
+          <button class="btn ghost" id="resetVotes">Réinitialiser</button>
+        </div>
+      </aside>
+    </div>
+
+    <footer>@lemniscateTORRENT.com.</footer>
+  </div>
+
+  <!-- Reveal modal -->
+  <div class="overlay" id="overlay"><div class="reveal" id="revealBox"><h2>Annonce des vainqueurs</h2><div id="revealContent"></div><div style="margin-top:12px"><button class="btn" id="closeReveal">Fermer</button></div></div></div>
+
+  <!-- Libraries -->
+  <script src="https://www.gstatic.com/firebasejs/9.24.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.24.0/firebase-firestore-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.24.0/firebase-auth-compat.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/file-saver@2.0.5/dist/FileSaver.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.5.1/dist/confetti.browser.min.js"></script>
+
+  <script>
+  /************************************************************************
+   * CONFIG (REMPLACEZ AVEC VOTRE CONFIG FIREBASE)
+   ************************************************************************/
+  const FIREBASE_CONFIG = {
+    apiKey: "REPLACE_API_KEY",
+    authDomain: "REPLACE_AUTH_DOMAIN",
+    projectId: "REPLACE_PROJECT_ID",
+    storageBucket: "REPLACE_STORAGE_BUCKET",
+    messagingSenderId: "REPLACE_MESSAGING_SENDER_ID",
+    appId: "REPLACE_APP_ID"
+  };
+
+  // mot de passe admin local (optionnel). Pour une vraie sécurité, utilisez Firebase Auth + règles Firestore
+  const ADMIN_PASSWORD = 'promo2025';
+
+  /************************************************************************
+   * LISTE DES CANDIDATS — personnalise noms et images ici
+   ************************************************************************/
+  const CANDIDATS_ROI = [
+    {id:'ADJOUBLE ', name:'ADJOUBLE CHRIST', img:'ADJOUBLE CHRIST.jpg'},
+    {id:'ADJOUMANI ', name:'ADJOUMANI KOUASSI JEAN', img:'ADJOUMANI KOUASSI JEAN.jpg'},
+    {id:'ADZOYI ', name:'ADZOYI SAMUEL', img:'ADZOYI SAMUEL.jpg'},
+    {id:'AKRE ', name:'AKRE GOUEDJI ANGE', img:'AKRE GOUEDJI ANGE.jpg'},
+    {id:'ALANGBA', name:'ALANGBA MIENDEH OSEE', img:'ALANGBA MIENDEH OSEE.jpg'},
+    {id:'AMANI ', name:'AMANI KONAN ANGE', img:'AMANI KONAN ANGE.jpg'},
+    {id:'AMANI ', name:'AMANI MARC AUREL', img:'AMANI MARC AUREL.jpg'},
+    {id:'ASSEMIAN ', name:'ASSEMIAN CYRILLE', img:'ASSEMIAN CYRILLE .jpg'},
+    {id:'BALIA ', name:'BALIA JOKTANE', img:'BALIA JOKTANE.jpg'},
+    {id:'BAMBA ', name:'BAMBA MORY ', img:'BAMBA MORY .jpg'},
+    {id:'BOA  ', name:'BOA KOUASSI YOHAN', img:'BOA KOUASSI YOHAN.jpg'},
+    {id:'BOSSO ', name:'BOSSO ANGE ELYSEE', img:'BOSSO ANGE ELYSEE.jpg'},
+    {id:'COULIBALY  ', name:'COULIBALY FAHADJA YOUSSOUF', img:'COULIBALY FAHADJA YOUSSOUF.jpg'},
+    {id:'COULIBALY  ', name:'COULIBALY MOHAMED', img:'COULIBALY MOHAMED.jpg'},
+    {id:' DAKOURI', name:'DAKOURI CHRIST DESIRE', img:'DAKOURI CHRIST DESIRE.jpg'},
+    {id:' DIABY', name:'DIABY MUSTAPHA HABIB', img:'DIABY MUSTAPHA HABIB.jpg'},
+    {id:'DIOMANDE ', name:'DIOMANDE SOULEYMAN', img:'DIOMANDE SOULEYMAN.jpg'},
+    {id:' DIOUE ', name:'DIOUE NUN ROCH EMMANUEL', img:'DIOUE NUN ROCH EMMANUEL.jpg'},
+    {id:' DOSSO', name:'DOSSO LASSINA YATTE', img:'DOSSO LASSINA YATTE.jpg'},
+    {id:' GBAZOGA', name:'GBAZOGA ANGE EDEN', img:'GBAZOGA ANGE EDEN.jpg'},
+    {id:' IRIE ', name:'IRIE CHRIS DJEHIFFE', img:'IRIE CHRIS DJEHIFFE.jpg'},
+    {id:' KAMBIRE', name:'KAMBIRE MANASSE', img:'KAMBIRE MANASSE.jpg'},
+    {id:' KONAN', name:'KONAN CHRIS JORDAN', img:'KONAN CHRIS JORDAN.jpg'},
+    {id:'KONAN EMIENWA ', name:'KONAN EMIENWA', img:'KONAN EMIENWA SEM.jpg'},
+    {id:' KONATE', name:'KONATE MOUSSA', img:'KONATE MOUSSA .jpg'},
+    {id:' DJIBRIL', name:'KONATE MOUSSA DJIBRIL', img:'KONATE MOUSSA DJIBRIL.jpg'},
+    {id:' KONE ', name:'KONE ZIE YACOUBA', img:'KONE ZIE YACOUBA.jpg'},
+    {id:'KOUADIO ', name:'KOUADIO AMANI JEAN-MARC', img:'KOUADIO AMANI JEAN-MARC.jpg'},
+    {id:'KOUASSI BLE ', name:'KOUASSI BLE JOEL TARDY', img:'KOUASSI BLE JOEL TARDY.jpg'},
+    {id:' KOUASSI KOFFI ', name:'KOUASSI KOFFI CHRIST', img:'KOUASSI KOFFI CHRIST.jpg'},
+    {id:'KROU  ', name:'KROU ROSAIN HADRIEL', img:'KROU ROSAIN HADRIEL.jpg'},
+    {id:'LIDAH ', name:'LIDAH ALVIN EMMANUEL', img:'LIDAH ALVIN EMMANUEL.jpg'},
+    {id:' LINGANI', name:'LINGANI SALIF JUNIOR', img:'LINGANI SALIF JUNIOR.jpg'},
+    {id:' ARNOLD', name:'NGUESSAN ARNOLD CHRIST ', img:'NGUESSAN ARNOLD CHRIST .jpg'},
+    {id:'OYEDOU ', name:'OYEDOU SAHIRI ANGE', img:'OYEDOU SAHIRI ANGE.jpg'},
+    {id:' PALASSONGUE ', name:'PALASSONGUE FABRICE.', img:'PALASSONGUE FABRICE.jpg'},
+    {id:' SIHO ', name:'SIHO GUEAHAWLOU DANIEL', img:'SIHO GUEAHAWLOU DANIEL.jpg'},
+    {id:'SORO ', name:'SORO GNINAGNON MANOEL', img:'SORO GNINAGNON MANOEL.jpg'},
+    {id:'SYLLA ', name:'SYLLA SAMBA AMIR', img:'SYLLA SAMBA AMIR.jpg'},
+    {id:' TIEBI', name:'TIEBI GONEDREH ACHILLE', img:'TIEBI GONEDREH ACHILLE.jpg'},
+    {id:'TOSSOU  ', name:'TOSSOU SENAKPON ELIEZER', img:'TOSSOU SENAKPON ELIEZER.jpg'},
+    {id:' TOYO', name:'TOYO ABDOUL-AZIZ', img:'TOYO ABDOUL-AZIZ.jpg'},
+    {id:'TRAORE  ', name:'TRAORE ADAMA MENESS', img:'TRAORE ADAMA MENESS.jpg'},
+    {id:' YAO KEMOUEL', name:'YAO KEMOUEL', img:'YAO KEMOUEL.jpg'},
+    {id:' SOURAL', name:'YAO SOURALE CHRIST', img:'YAO SOURALE CHRIST .jpg'},
+   
+  ];
+  const CANDIDATS_REINE = [
+    {id:'ABOSAN', name:'ABOSAN PAULE MARIE', img:'ABOSAN PAULE MARIE.jpg'},
+    {id:'ADINGRA', name:'ADINGRA AFFOUA MARIE ELLA', img:'ADINGRA AFFOUA MARIE ELLA.jpg'},
+    {id:'AKATCHI ', name:'AKATCHI NDRI MAELLE', img:'AKATCHI NDRI MAELLE.jpg'},
+    {id:'AKOBE ', name:'AKOBE  DAGON LOUISE', img:'AKOBE  DAGON LOUISE.jpg'},
+    {id:'ASSOUAN ', name:'ASSOUAN SAPHIRA', img:'ASSOUAN SAPHIRA.jpg'},
+    {id:'BAKAYOKO', name:'BAKAYOKO NACANDIA', img:'BAKAYOKO NACANDIA .jpg'},
+    {id:'BEDIA ', name:'BEDIA NANCY', img:'BEDIA NANCY.jpg'},
+    {id:'BEZEGO ', name:'BEZEGO SAMIRA', img:'BEZEGO SAMIRA .jpg'},
+    {id:'BLEDOUMI', name:'BLEDOUMI API ESTHER', img:'BLEDOUMI API ESTHER.jpg'},
+    {id:' BONI', name:'BONI KANGA GRACE', img:'BONI KANGA GRACE.jpg'},
+    {id:'COULIBALY ', name:'COULIBALY KADIDJATOU', img:'COULIBALY KADIDJATOU.jpg'},
+    {id:' COULIBALY', name:'COULIBALY MARIAM LATIFA', img:'COULIBALY MARIAM LATIFA.jpg'},
+    {id:'COULIBALY ', name:'COULIBALY SARAH', img:'COULIBALY SARAH .jpg'},
+    {id:' DEDOH', name:'DEDOH MARION', img:'DEDOH MARION .jpg'},
+    {id:' DIALLO', name:'DIALLO HALIMATOU', img:'DIALLO HALIMATOU.jpg'},
+    {id:' DOUDOU', name:'DOUDOU TABE AURELE', img:'DOUDOU TABE AURELE.jpg'},
+    {id:'GONKANOU ', name:'GONKANOU GEOGRACE ', img:'GONKANOU GEOGRACE .jpg'},
+    {id:'ITABI  ', name:'ITABI ROFIA NICOLE', img:'ITABI ROFIA NICOLE.jpg'},
+    {id:' KADJO', name:'KADJO AURELIE', img:'KADJO AURELIE .jpg'},
+    {id:' KIPRE', name:'KIPRE ANNE MARIE', img:'KIPRE ANNE MARIE.jpg'},
+    {id:'KORE ', name:'KORE NAOKY', img:'KORE NAOKY .jpg'},
+    {id:' KOTIA', name:'KOTIA ELOISE ', img:'KOTIA ELOISE .jpg'},
+    {id:' ELIAN', name:'KOUADIO ELIANA HANI', img:'KOUADIO ELIANA HANI.jpg'},
+    {id:'MOAYE ROXANE ', name:'KOUADIO MOAYE ROXANE', img:'KOUADIO MOAYE ROXANE.jpg'},
+    {id:'NGUESSAN  ', name:'KOUAKOU NGUESSAN MARIA CAROLE', img:'KOUAKOU NGUESSAN MARIA CAROLE.jpg'},
+    {id:'KOUAME  ', name:'KOUAME ANZAN MARIE', img:'KOUAME ANZAN MARIE .jpg'},
+    {id:' KOUAME YANNICK ', name:'KOUAME YANNICK COLOMBE', img:'KOUAME YANNICK COLOMBE.jpg'},
+    {id:' KOULAI', name:'KOULAI ADELPHE MARIE', img:'KOULAI ADELPHE MARIE.jpg'},
+    {id:'KPAI  ', name:'KPAI KEASSA JEMIMA', img:'KPAI KEASSA JEMIMA.jpg'},
+    {id:' KRA', name:'KRA AMA ELISABETH', img:'KRA AMA ELISABETH.jpg'},
+    {id:' LABA', name:'LABA LAURIS JANICK', img:'LABA LAURIS JANICK.jpg'},
+    {id:'LAUPOUET ', name:'LAUPOUET AURIANE', img:'LAUPOUET AURIANE .jpg'},
+    {id:' LOBA', name:'LOBA IVANA', img:'LOBA IVANA.jpg'},
+    {id:' NCHO ', name:'NCHO AUDREY MARIE', img:'NCHO AUDREY MARIE.jpg'},
+    {id:'AMENAN ', name:'NGESSAN AMENAN EVE-ANGELINE', img:'NGESSAN AMENAN EVE-ANGELINE.jpg'},
+    {id:'OTOKORE ', name:'OTOKORE MARIE-PIERRE', img:'OTOKORE MARIE-PIERRE.jpg'},
+    {id:'OUATTARA ', name:'OUATTARA CHESSOGOKA MAIMOUNA', img:'OUATTARA CHESSOGOKA MAIMOUNA.jpg'},
+    {id:' DAHIGUE', name:'OUATTARA DAHIGUE NOURYATE', img:'OUATTARA DAHIGUE NOURYATE.jpg'},
+    {id:'OUATTARA MATAGARY ', name:'OUATTARA MATAGARY', img:'OUATTARA MATAGARY .jpg'},
+    {id:'OURA  ', name:'OURA AMENAN', img:'OURA AMENAN .jpg'},
+    {id:'SALL  ', name:'SALL HADJA SALIMATOU', img:'SALL HADJA SALIMATOU.jpg'},
+    {id:' SANGARE ', name:'SANGARE  ZEINABOU', img:'SANGARE  ZEINABOU.jpg'},
+    {id:' SIB ', name:'SIB HOHO BENEDICTE', img:'SIB HOHO BENEDICTE.jpg'},
+   
+    {id:'SORO KINIDENIN ', name:'SORO KINIDENIN CARINE', img:'SORO KINIDENIN CARINE.jpg'},
+    {id:'TANGBA  ', name:'TANGBA ANNICK', img:'TANGBA ANNICK .jpg'},
+    {id:' TANO', name:'TANO NDA SAPHIR', img:'TANO NDA SAPHIR.jpg'},
+    {id:' TOME', name:'TOME MAKATO ODE FATIMA', img:'TOME MAKATO ODE FATIMA.jpg'},
+    {id:' TOURE MARIMA ', name:'TOURE MARIMA ', img:'TOURE MARIMA .jpg'},
+    {id:' TRAORE KHADIDIA', name:'TRAORE KHADIDIA IMANE', img:'TRAORE KHADIDIA IMANE.jpg'},
+    {id:'YAO AMOIN ', name:'YAO AMOIN MALIKA.', img:'YAO AMOIN MALIKA.jpg'},
+    {id:'YAO NDRI  ', name:'YAO NDRI MARIE CHERONNE', img:'YAO NDRI MARIE CHERONNE.jpg'},
+    {id:' ZOROM ', name:'ZOROM AICHATOU', img:'ZOROM AICHATOU.jpg'},
+    
+  ];
+
+  /************************************************************************
+   * BACKEND ABSTRACTION: Firestore when configured, otherwise localStorage fallback
+   ************************************************************************/
+  const Backend = (function(){
+    const LS_VOTES = 'local_votes_bal_v2';
+    const LS_META = 'local_meta_bal_v2';
+
+    function firebaseAvailable(){ return window.firebase && firebase.firestore; }
+
+    if(firebaseAvailable()){
+      try{ firebase.initializeApp(FIREBASE_CONFIG); }catch(e){ console.warn('Firebase init:', e.message); }
+      const db = firebase.firestore();
+      const votesRef = db.collection('votes_bal');
+      const metaRef = db.collection('meta_bal').doc('state');
+
+      return {
+        isRemote:true,
+        async getAllVotes(){ const snap=await votesRef.get(); const rows=[]; snap.forEach(d=>rows.push(Object.assign({id:d.id}, d.data()))); return rows; },
+        async getVoteById(id){ const d=await votesRef.doc(id).get(); return d.exists?Object.assign({id:d.id},d.data()):null; },
+        async saveVote(id,payload){ await votesRef.doc(id).set(payload); },
+        async deleteAllVotes(){ const snap=await votesRef.get(); const batch=db.batch(); snap.forEach(d=>batch.delete(d.ref)); await batch.commit(); },
+        onVotesChange(cb){ return votesRef.onSnapshot(()=>cb()); },
+        async getMeta(){ const d=await metaRef.get(); return d.exists?d.data():null; },
+        async setMeta(obj){ await metaRef.set(obj,{merge:true}); }
+      };
+    }else{
+      // localStorage fallback
+      const listeners=new Set();
+      function readVotes(){ try{return JSON.parse(localStorage.getItem(LS_VOTES)||'{}')}catch(e){return{}} }
+      function writeVotes(o){ localStorage.setItem(LS_VOTES, JSON.stringify(o)); listeners.forEach(cb=>cb()); }
+      function readMeta(){ try{return JSON.parse(localStorage.getItem(LS_META)||'{}')}catch(e){return{} } }
+      function writeMeta(o){ localStorage.setItem(LS_META, JSON.stringify(o)); }
+
+      return {
+        isRemote:false,
+        async getAllVotes(){ const o=readVotes(); return Object.keys(o).map(k=>Object.assign({id:k}, o[k])); },
+        async getVoteById(id){ const o=readVotes(); return o[id]?Object.assign({id},o[id]):null; },
+        async saveVote(id,payload){ const o=readVotes(); o[id]=payload; writeVotes(o); },
+        async deleteAllVotes(){ writeVotes({}); },
+        onVotesChange(cb){ listeners.add(cb); return ()=>listeners.delete(cb); },
+        async getMeta(){ return readMeta(); },
+        async setMeta(obj){ const m=Object.assign(readMeta(), obj); writeMeta(m); }
+      };
+    }
+  })();
+
+  /************************************************************************
+   * UI & Logic
+   ************************************************************************/
+  const roiContainer=document.getElementById('roiCandidates');
+  const reineContainer=document.getElementById('reineCandidates');
+  const voterIdEl=document.getElementById('voterId');
+  const voterNameEl=document.getElementById('voterName');
+  const userMsg=document.getElementById('userMsg');
+
+  let selectedRoi=null; let selectedReine=null; let isAdmin=false;
+
+  function renderCandidates(){
+    roiContainer.innerHTML=''; reineContainer.innerHTML='';
+    CANDIDATS_ROI.forEach(c=>{
+      const d=document.createElement('div'); d.className='candidate'; d.id='roi-'+c.id;
+      d.innerHTML=`<img src='${c.img}' alt=''/><div style='margin-top:8px;font-weight:700'>${c.name}</div>`;
+      d.addEventListener('click', ()=>{ document.querySelectorAll('#roiCandidates .candidate').forEach(n=>n.classList.remove('selected')); d.classList.add('selected'); selectedRoi=c.id; });
+      roiContainer.appendChild(d);
+    });
+    CANDIDATS_REINE.forEach(c=>{
+      const d=document.createElement('div'); d.className='candidate'; d.id='reine-'+c.id;
+      d.innerHTML=`<img src='${c.img}' alt=''/><div style='margin-top:8px;font-weight:700'>${c.name}</div>`;
+      d.addEventListener('click', ()=>{ document.querySelectorAll('#reineCandidates .candidate').forEach(n=>n.classList.remove('selected')); d.classList.add('selected'); selectedReine=c.id; });
+      reineContainer.appendChild(d);
+    });
+  }
+
+  renderCandidates();
+
+  document.getElementById('clearForm').addEventListener('click', ()=>{ voterIdEl.value=''; voterNameEl.value=''; selectedRoi=null; selectedReine=null; document.querySelectorAll('.candidate').forEach(n=>n.classList.remove('selected')); userMsg.textContent=''; });
+
+  document.getElementById('submitVote').addEventListener('click', async ()=>{
+    userMsg.textContent='';
+    const id=voterIdEl.value.trim(); const name=voterNameEl.value.trim();
+    if(!id||!name||!selectedRoi||!selectedReine){ userMsg.textContent='Tous les champs sont obligatoires.'; return; }
+    if(selectedRoi===selectedReine){ userMsg.textContent='Ne peux pas choisir la même personne pour roi et reine.'; return; }
+
+    // check closed
+    const meta=await Backend.getMeta(); if(meta && meta.closed){ userMsg.textContent='Le vote est fermé.'; return; }
+
+    // anti-double vote: check if id exists
+    const existing = await Backend.getVoteById(id);
+    if(existing){ userMsg.textContent='Cet ID a déjà voté.'; return; }
+
+    await Backend.saveVote(id, {name, roi:selectedRoi, reine:selectedReine, ts: new Date().toISOString()});
+    userMsg.textContent='Vote enregistré — merci !';
+    // optional: small confetti
+    if(window.confetti) confetti({particleCount:80,spread:80,origin:{y:0.2}});
+    // refresh counts
+    await loadCounts();
+  });
+
+  /************************************************************************
+   * Admin
+   ************************************************************************/
+  document.getElementById('adminLogin').addEventListener('click', ()=>{
+    const pass=document.getElementById('adminPass').value;
+    if(pass===ADMIN_PASSWORD){ isAdmin=true; document.getElementById('adminLogout').style.display='inline-block'; alert('Admin connecté'); loadCounts(); } else alert('Mot de passe incorrect');
+  });
+  document.getElementById('adminLogout').addEventListener('click', ()=>{ isAdmin=false; document.getElementById('adminLogout').style.display='none'; alert('Déconnecté'); });
+
+  document.getElementById('closeVoting').addEventListener('click', async ()=>{ if(!isAdmin){alert('Connecte-toi en admin');return} await Backend.setMeta({closed:true, closedAt:new Date().toISOString()}); alert('Vote fermé'); });
+
+  document.getElementById('resetVotes').addEventListener('click', async ()=>{ if(!isAdmin){alert('Connecte-toi en admin');return} if(!confirm('Vraiment supprimer tous les votes ?')) return; await Backend.deleteAllVotes(); await loadCounts(); alert('Votes supprimés'); });
+
+  /************************************************************************
+   * Export
+   ************************************************************************/
+  document.getElementById('exportCSV').addEventListener('click', async ()=>{
+    if(!isAdmin){alert('Connecte-toi en admin');return}
+    const rows = await Backend.getAllVotes();
+    const csv = Papa.unparse(rows);
+    const blob = new Blob([csv], {type:'text/csv;charset=utf-8'});
+    saveAs(blob, 'votes_bal.csv');
+  });
+
+  document.getElementById('exportPDF').addEventListener('click', async ()=>{
+    if(!isAdmin){alert('Connecte-toi en admin');return}
+    const rows = await Backend.getAllVotes();
+    const { jsPDF } = window.jspdf;
+    const doc = new jsPDF(); doc.setFontSize(12); doc.text('Votes - Bal Masque', 14, 20); let y=30; rows.forEach(r=>{ if(y>270){ doc.addPage(); y=20 } doc.text(`${r.id} — ${r.name} — Roi: ${r.roi} — Reine: ${r.reine}`, 14, y); y+=8 }); doc.save('votes_bal.pdf');
+  });
+
+  /************************************************************************
+   * Ranking & counts
+   ************************************************************************/
+  async function loadCounts(){
+    const rows = await Backend.getAllVotes();
+    const roiCounts={}; const reineCounts={};
+    rows.forEach(r=>{ roiCounts[r.roi]=(roiCounts[r.roi]||0)+1; reineCounts[r.reine]=(reineCounts[r.reine]||0)+1 });
+    document.getElementById('totalRoi').textContent=Object.values(roiCounts).reduce((a,b)=>a+b,0);
+    document.getElementById('totalReine').textContent=Object.values(reineCounts).reduce((a,b)=>a+b,0);
+
+    function sorted(list,counts){ return list.map(c=>({id:c.id,name:c.name,count:counts[c.id]||0,img:c.img})).sort((a,b)=>b.count-a.count) }
+    const rRoi=sorted(CANDIDATS_ROI,roiCounts); const rReine=sorted(CANDIDATS_REINE,reineCounts);
+
+    const el=document.getElementById('ranking'); el.innerHTML='';
+    el.innerHTML += '<strong>Roi — classement</strong>';
+    rRoi.forEach(c=>{ el.innerHTML += `<div style="display:flex;justify-content:space-between;padding:6px 0"><div>${c.name}</div><div>${c.count}</div></div>` });
+    el.innerHTML += '<hr style="border:none;border-top:1px solid rgba(255,255,255,0.04)"/>';
+    el.innerHTML += '<strong>Reine — classement</strong>';
+    rReine.forEach(c=>{ el.innerHTML += `<div style="display:flex;justify-content:space-between;padding:6px 0"><div>${c.name}</div><div>${c.count}</div></div>` });
+  }
+
+  // live updates
+  if(Backend.isRemote){ Backend.onVotesChange(()=>loadCounts()); } else { Backend.onVotesChange(()=>loadCounts()); }
+
+  // initial
+  (async ()=>{ await loadCounts(); const md=await Backend.getMeta(); if(!md) await Backend.setMeta({closed:false, created:new Date().toISOString()}); })();
+
+  /************************************************************************
+   * Reveal
+   ************************************************************************/
+  document.getElementById('revealBtn').addEventListener('click', async ()=>{
+    if(!isAdmin){ alert('Connecte-toi en admin pour lancer le reveal'); return; }
+    const rows = await Backend.getAllVotes();
+    const roiCounts={}; const reineCounts={}; rows.forEach(r=>{ roiCounts[r.roi]=(roiCounts[r.roi]||0)+1; reineCounts[r.reine]=(reineCounts[r.reine]||0)+1 });
+    const winnerRoi = CANDIDATS_ROI.slice().sort((a,b)=> (roiCounts[b.id]||0)-(roiCounts[a.id]||0))[0] || {name:'—',img:''};
+    const winnerReine = CANDIDATS_REINE.slice().sort((a,b)=> (reineCounts[b.id]||0)-(reineCounts[a.id]||0))[0] || {name:'—',img:''};
+    document.getElementById('revealContent').innerHTML = `<div class='pair'><div class='person'><img src='${winnerRoi.img}' alt=''><h3 style='margin-top:8px'>Roi — ${winnerRoi.name}</h3></div><div class='person'><img src='${winnerReine.img}' alt=''><h3 style='margin-top:8px'>Reine — ${winnerReine.name}</h3></div></div>`;
+    document.getElementById('overlay').style.display='flex';
+    if(window.confetti) { confetti({particleCount:300,spread:160,origin:{y:0.35}}); setTimeout(()=>confetti({particleCount:200,spread:180,origin:{y:0.35}}),700); }
+    await Backend.setMeta({lastReveal:{roi:winnerRoi,reine:winnerReine,ts:new Date().toISOString()}});
+  });
+  document.getElementById('closeReveal').addEventListener('click', ()=>{ document.getElementById('overlay').style.display='none'; });
+
+  /************************************************************************
+   * Download ZIP (client-side) — package current HTML/CSS/JS for offline
+   ************************************************************************/
+  document.getElementById('downloadZip').addEventListener('click', async ()=>{
+    const html = `<!doctype html>
+<!-- Copié depuis l'app — remplacez FIREBASE_CONFIG -->
+${document.documentElement.outerHTML}`;
+    const blob = new Blob([html],{type:'text/html'});
+    saveAs(blob,'vote_bal_export.html');
+    alert('Fichier HTML exporté (ouvrir dans un éditeur, remplacer FIREBASE_CONFIG puis héberger)');
+  });
+
+  /************************************************************************
+   * Small usability: debounce save
+   ************************************************************************/
+
+  // expose loadCounts for console/debug
+  window.loadCounts = loadCounts;
+
+  </script>
+</body>
+</html>
